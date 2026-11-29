@@ -12,6 +12,10 @@ const MEDIA = /^\/(songs|music|audio)\//;
 // the pictures were all redrawn (soft 3D, 2026-11-26) under the same names: drop the old ones once,
 // keeping the songs and voice clips (a phone offline would otherwise have to fetch them all again)
 const PICTURES = '/__pictures-soft3d-1';
+// single pictures redrawn later under the same names: each mark drops its files once and fetches
+// them again past the HTTP cache (2026-11-28: the ox read as a cow, the squid as an octopus, the
+// mule as a donkey)
+const REDRAWN = [['/__redrawn-2026-11-28', ['/art/ox.webp', '/art/squid.webp', '/art/mule.webp']]];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
@@ -41,6 +45,21 @@ self.addEventListener('activate', (e) =>
       if (!(await c.match(PICTURES))) {
         for (const r of await c.keys()) if (/^\/(art|books)\//.test(new URL(r.url).pathname)) await c.delete(r);
         await c.put(PICTURES, new Response('1'));
+      }
+      for (const [mark, files] of REDRAWN) {
+        if (await c.match(mark)) continue;
+        for (const r of await c.keys()) if (files.includes(new URL(r.url).pathname)) await c.delete(r);
+        await Promise.all(
+          files.map(async (f) => {
+            try {
+              const res = await fetch(new Request(f, { cache: 'reload' }));
+              if (res.ok && res.status === 200) await c.put(f, res);
+            } catch {
+              /* offline: the next look at it fetches it */
+            }
+          }),
+        );
+        await c.put(mark, new Response('1'));
       }
       await self.clients.claim();
     })(),
